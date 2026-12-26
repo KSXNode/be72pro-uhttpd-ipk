@@ -57,16 +57,18 @@ jobs:
         run: |
           set -euxo pipefail
           cd "$SDK"
-          cat >> .config <<'EOF'
+          cat > .config <<'EOF'
           CONFIG_TARGET_mediatek=y
           CONFIG_TARGET_mediatek_filogic=y
+          # CONFIG_ALL is not set
           CONFIG_PACKAGE_uhttpd=y
           CONFIG_PACKAGE_uhttpd-mod-ubus=y
           CONFIG_PACKAGE_uhttpd-mod-lua=y
           EOF
           make defconfig
           echo "== selected =="
-          grep -E 'CONFIG_TARGET|CONFIG_PACKAGE_uhttpd|CONFIG_PACKAGE_liblua|CONFIG_PACKAGE_libubus|CONFIG_PACKAGE_libubox' .config || true
+          grep -cE '^CONFIG_PACKAGE_.*=y' .config || true
+          grep -E '^CONFIG_ALL|^CONFIG_TARGET|^CONFIG_PACKAGE_(uhttpd|libubox|libubus|libblobmsg|libjson|liblua|ustream)' .config | head -60 || true
 
       - name: Build packages
         run: |
