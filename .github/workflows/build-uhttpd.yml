@@ -1,0 +1,100 @@
+name: Build uhttpd 2026.11.05 ipk for 24.10
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cache SDK tarball
+        uses: actions/cache@v4
+        with:
+          path: ~/sdk.tar.zst
+          key: openwrt-sdk-24.10.8-mediatek-filogic-gcc13.3-musl
+
+      - name: Download and extract SDK
+        run: |
+          set -euxo pipefail
+          URL="https://downloads.openwrt.org/releases/24.10.8/targets/mediatek/filogic/openwrt-sdk-24.10.8-mediatek-filogic_gcc-13.3.0_musl.Linux-x86_64.tar.zst"
+          if [ ! -f "$HOME/sdk.tar.zst" ]; then
+            curl -L --fail --retry 3 -o "$HOME/sdk.tar.zst" "$URL"
+          fi
+          mkdir -p "$HOME/sdk-build"
+          tar --zstd -xf "$HOME/sdk.tar.zst" -C "$HOME/sdk-build"
+          SDK=$(echo "$HOME"/sdk-build/openwrt-sdk-*)
+          test -d "$SDK"
+          echo "SDK=$SDK" >> "$GITHUB_ENV"
+
+      - name: Prepare uhttpd package
+        run: |
+          set -euxo pipefail
+          cd "$SDK"
+          # Shallow base feed clone to keep build time/disk small
+          sed -i -E 's#^src-git-full base .*#src-git base https://github.com/openwrt/openwrt.git;v24.10.8#' feeds.conf.default
+          cat feeds.conf.default
+          ./scripts/feeds update base
+          ./scripts/feeds install -a -p base
+
+          PKG="feeds/base/package/network/services/uhttpd"
+          echo "== package files =="
+          ls -la "$PKG"
+          rm -rf "$PKG/patches"
+          sed -i -E 's/^PKG_RELEASE:=.*/PKG_RELEASE:=1/' "$PKG/Makefile"
+          sed -i -E 's/^PKG_SOURCE_DATE:=.*/PKG_SOURCE_DATE:=2026-11-05/' "$PKG/Makefile"
+          sed -i -E 's/^PKG_SOURCE_VERSION:=.*/PKG_SOURCE_VERSION:=93b05e0b65d91c23c5aa8fdde378df1f174ec71d/' "$PKG/Makefile"
+          sed -i -E 's#^PKG_SOURCE_URL:=.*#PKG_SOURCE_URL:=https://github.com/openwrt/uhttpd.git#' "$PKG/Makefile"
+          sed -i -E '/^PKG_MIRROR_HASH:=/d' "$PKG/Makefile"
+          echo "== modified Makefile =="
+          cat "$PKG/Makefile"
+
+      - name: Configure
+        run: |
+          set -euxo pipefail
+          cd "$SDK"
+          cat >> .config <<'EOF'
+          CONFIG_TARGET_mediatek=y
+          CONFIG_TARGET_mediatek_filogic=y
+          CONFIG_PACKAGE_uhttpd=y
+          CONFIG_PACKAGE_uhttpd-mod-ubus=y
+          CONFIG_PACKAGE_uhttpd-mod-lua=y
+          EOF
+          make defconfig
+          echo "== selected =="
+          grep -E 'CONFIG_TARGET|CONFIG_PACKAGE_uhttpd|CONFIG_PACKAGE_liblua|CONFIG_PACKAGE_libubus|CONFIG_PACKAGE_libubox' .config || true
+
+      - name: Build packages
+        run: |
+          set -euxo pipefail
+          cd "$SDK"
+          make -j"$(nproc)" V=s 2>&1 | tee "$SDK/build.log"
+
+      - name: Collect ipk files
+        if: always()
+        run: |
+          set -euxo pipefail
+          cd "$SDK"
+          mkdir -p out
+          find bin -type f -name 'uhttpd*.ipk' -exec cp -v {} out/ \; || true
+          echo "== out =="
+          ls -lh out || true
+
+      - name: Upload ipk artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: uhttpd-ipk
+          path: ${{ env.SDK }}/out/*
+          if-no-files-found: warn
+
+      - name: Upload build log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: ${{ env.SDK }}/build.log
