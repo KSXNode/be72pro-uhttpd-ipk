@@ -78,7 +78,7 @@ jobs:
         run: |
           set -euxo pipefail
           cd "$SDK"
-          make -j"$(nproc)" package/compile V=s 2>&1 | tee "$SDK/build.log"
+          make -j"$(nproc)" package/feeds/base/uhttpd/compile V=s 2>&1 | tee "$SDK/build.log"
 
       - name: Collect ipk files
         if: always()
