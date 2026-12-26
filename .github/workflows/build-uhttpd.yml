@@ -60,21 +60,25 @@ jobs:
           cat > .config <<'EOF'
           CONFIG_TARGET_mediatek=y
           CONFIG_TARGET_mediatek_filogic=y
-          # CONFIG_ALL is not set
+          CONFIG_ALL=n
+          CONFIG_ALL_KMODS=n
+          CONFIG_ALL_NONSHARED=n
           CONFIG_PACKAGE_uhttpd=y
           CONFIG_PACKAGE_uhttpd-mod-ubus=y
           CONFIG_PACKAGE_uhttpd-mod-lua=y
           EOF
           make defconfig
           echo "== selected =="
-          grep -cE '^CONFIG_PACKAGE_.*=y' .config || true
+          echo "enabled_packages=$(grep -cE '^CONFIG_PACKAGE_.*=y' .config || true)"
+          grep -E '^CONFIG_(ALL|ALL_KMODS|ALL_NONSHARED)=' .config || true
+          grep -E '^CONFIG_PACKAGE_.*=y' .config | head -80 || true
           grep -E '^CONFIG_ALL|^CONFIG_TARGET|^CONFIG_PACKAGE_(uhttpd|libubox|libubus|libblobmsg|libjson|liblua|ustream)' .config | head -60 || true
 
       - name: Build packages
         run: |
           set -euxo pipefail
           cd "$SDK"
-          make -j"$(nproc)" V=s 2>&1 | tee "$SDK/build.log"
+          make -j"$(nproc)" package/compile V=s 2>&1 | tee "$SDK/build.log"
 
       - name: Collect ipk files
         if: always()
